@@ -4,6 +4,8 @@ import { createMiddlewareSupabase } from '@/lib/supabase'
 const PUBLIC_PATHS = [
   '/',
   '/login',
+  '/privacy',
+  '/terms',
   '/api/auth/callback',
   '/api/webhooks/stripe',
 ]
