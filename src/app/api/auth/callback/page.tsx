@@ -1,14 +1,13 @@
 import { redirect } from 'next/navigation'
-import { createServerSupabase } from '@/lib/supabase-server'
 import {
-  completeServerAuthCallback,
+  buildCallbackCompletePath,
   resolveCallbackNext,
 } from '@/lib/authCallback'
 import HashSessionCallback from './HashSessionCallback'
 
 export const dynamic = 'force-dynamic'
 
-export default async function AuthCallbackPage({
+export default function AuthCallbackPage({
   searchParams,
 }: {
   searchParams: {
@@ -20,20 +19,19 @@ export default async function AuthCallbackPage({
   }
 }) {
   const nextPath = resolveCallbackNext(searchParams.next)
-  const supabase = await createServerSupabase()
-  const result = await completeServerAuthCallback(supabase, {
-    code: searchParams.code,
-    tokenHash: searchParams.token_hash,
-    type: searchParams.type,
-    error: searchParams.error,
-  })
 
-  if (result === 'signed_in') {
-    redirect(nextPath)
-  }
-
-  if (result === 'failed') {
-    redirect('/login?error=auth_callback_failed')
+  // PKCE ?code= and token_hash links must be completed in a route handler so
+  // session cookies can be written. Hash tokens stay in the browser.
+  if (searchParams.code || searchParams.token_hash || searchParams.type || searchParams.error) {
+    redirect(
+      buildCallbackCompletePath({
+        code: searchParams.code,
+        tokenHash: searchParams.token_hash,
+        type: searchParams.type,
+        next: searchParams.next,
+        error: searchParams.error,
+      })
+    )
   }
 
   return <HashSessionCallback nextPath={nextPath} />

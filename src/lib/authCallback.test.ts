@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  buildCallbackCompletePath,
   completeServerAuthCallback,
   parseHashSession,
   resolveCallbackNext,
@@ -11,6 +12,13 @@ describe('resolveCallbackNext', () => {
     expect(resolveCallbackNext('/app')).toBe('/app')
     expect(resolveCallbackNext('https://evil.example')).toBe('/app')
     expect(resolveCallbackNext('//evil.example')).toBe('/app')
+  })
+
+  it('rejects backslash, tab, and mixed-slash open redirects', () => {
+    expect(resolveCallbackNext('/\\evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/\t/evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/\\/evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/app')).toBe('/app')
   })
 })
 
@@ -93,5 +101,23 @@ describe('completeServerAuthCallback', () => {
     }
 
     await expect(completeServerAuthCallback(supabase, {})).resolves.toBe('needs_hash')
+  })
+})
+
+describe('buildCallbackCompletePath', () => {
+  it('forwards PKCE and invite query params to the cookie-writing route', () => {
+    expect(
+      buildCallbackCompletePath({
+        code: 'pkce-code',
+        next: '/app',
+      })
+    ).toBe('/api/auth/callback/complete?code=pkce-code&next=%2Fapp')
+    expect(
+      buildCallbackCompletePath({
+        tokenHash: 'hashed-invite',
+        type: 'invite',
+        next: '/app',
+      })
+    ).toBe('/api/auth/callback/complete?token_hash=hashed-invite&type=invite&next=%2Fapp')
   })
 })

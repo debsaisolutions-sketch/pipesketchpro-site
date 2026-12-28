@@ -253,4 +253,126 @@ describe('POST /api/webhooks/stripe checkout onboarding', () => {
       calls.some(call => call.url.includes('/rest/v1/profiles') && call.method !== 'GET')
     ).toBe(false)
   })
+
+  it('pages past the first user-lookup page to find an exact email match', async () => {
+    const pageOne = Array.from({ length: 200 }, (_, i) => ({
+      id: `user-page1-${i}`,
+      email: `other${i}@example.com`,
+      email_confirmed_at: '2026-01-01T00:00:00Z',
+    }))
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      const body = init?.body ? JSON.parse(String(init.body)) : null
+      calls.push({ url, method, body })
+
+      if (url.includes('/auth/v1/admin/users')) {
+        if (url.includes('page=1')) return jsonResponse({ users: pageOne })
+        if (url.includes('page=2')) {
+          return jsonResponse({
+            users: [
+              {
+                id: 'user-page2',
+                email: 'paged.buyer@example.com',
+                email_confirmed_at: '2026-01-01T00:00:00Z',
+              },
+            ],
+          })
+        }
+      }
+      if (url.includes('/rest/v1/profiles') && method === 'PATCH') {
+        return jsonResponse([{ id: 'user-page2', psp_standalone: true }])
+      }
+      return jsonResponse({ error: 'unexpected fetch', url }, 500)
+    })
+
+    const res = await postWebhook('paged.buyer@example.com')
+    expect(res.status).toBe(200)
+    expect(calls.some(call => call.url.includes('page=2'))).toBe(true)
+    expect(calls.some(call => call.url.includes('/auth/v1/invite'))).toBe(false)
+    expect(calls.some(call => call.url.includes('id=eq.user-page2'))).toBe(true)
+    expect(calls.some(call => call.url.includes('id=eq.user-page1-0'))).toBe(false)
+  })
+
+  it('fails closed when lookup finds duplicate exact email matches', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      const body = init?.body ? JSON.parse(String(init.body)) : null
+      calls.push({ url, method, body })
+
+      if (url.includes('/auth/v1/admin/users')) {
+        return jsonResponse({
+          users: [
+            {
+              id: 'user-dup-1',
+              email: 'dup.buyer@example.com',
+              email_confirmed_at: '2026-01-01T00:00:00Z',
+            },
+            {
+              id: 'user-dup-2',
+              email: 'Dup.Buyer@Example.com',
+              email_confirmed_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        })
+      }
+      return jsonResponse({ error: 'unexpected fetch', url }, 500)
+    })
+
+    const res = await postWebhook('dup.buyer@example.com')
+    expect(res.status).toBe(500)
+    expect(
+      calls.some(call => call.url.includes('/rest/v1/profiles') && call.method !== 'GET')
+    ).toBe(false)
+  })
+
+  it('matches an already-registered user after invite reports the email exists', async () => {
+    let lookups = 0
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      const body = init?.body ? JSON.parse(String(init.body)) : null
+      calls.push({ url, method, body })
+
+      if (url.includes('/auth/v1/admin/users')) {
+        lookups += 1
+        if (lookups === 1) return jsonResponse({ users: [] })
+        return jsonResponse({
+          users: [
+            {
+              id: 'user-raced',
+              email: 'raced.buyer@example.com',
+              email_confirmed_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        })
+      }
+      if (url.includes('/auth/v1/invite')) {
+        return jsonResponse({ error_code: 'email_exists', msg: 'already registered' }, 422)
+      }
+      if (url.includes('/rest/v1/profiles') && method === 'PATCH') {
+        return jsonResponse([{ id: 'user-raced', psp_standalone: true }])
+      }
+      return jsonResponse({ error: 'unexpected fetch', url }, 500)
+    })
+
+    const res = await postWebhook('raced.buyer@example.com')
+    expect(res.status).toBe(200)
+    expect(lookups).toBe(2)
+    expect(calls.some(call => call.url.includes('id=eq.user-raced'))).toBe(true)
+  })
+
+  it('rejects a bad webhook signature without calling Supabase', async () => {
+    const { POST } = await import('./route')
+    const req = new NextRequest('https://pipesketchpro.com/api/webhooks/stripe', {
+      method: 'POST',
+      headers: { 'stripe-signature': 'bad-signature' },
+      body: JSON.stringify(checkoutEvent('paying.buyer@example.com')),
+    })
+    const res = await POST(req)
+    expect(res.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
 })

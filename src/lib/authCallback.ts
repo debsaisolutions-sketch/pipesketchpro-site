@@ -9,10 +9,37 @@ const ALLOWED_OTP_TYPES: EmailOtpType[] = [
   'email',
 ]
 
+const CALLBACK_NEXT_BASE = 'https://pipesketchpro.com'
+
 export function resolveCallbackNext(next: string | null | undefined): string {
   if (!next) return '/app'
   if (!next.startsWith('/') || next.startsWith('//')) return '/app'
-  return next
+  if (/[\\\u0000-\u001F\u007F]/.test(next)) return '/app'
+
+  try {
+    const resolved = new URL(next, CALLBACK_NEXT_BASE)
+    if (resolved.origin !== CALLBACK_NEXT_BASE) return '/app'
+    return `${resolved.pathname}${resolved.search}`
+  } catch {
+    return '/app'
+  }
+}
+
+export function buildCallbackCompletePath(params: {
+  code?: string | null
+  tokenHash?: string | null
+  type?: string | null
+  next?: string | null
+  error?: string | null
+}): string {
+  const query = new URLSearchParams()
+  if (params.code) query.set('code', params.code)
+  if (params.tokenHash) query.set('token_hash', params.tokenHash)
+  if (params.type) query.set('type', params.type)
+  if (params.next) query.set('next', params.next)
+  if (params.error) query.set('error', params.error)
+  const qs = query.toString()
+  return qs ? `/api/auth/callback/complete?${qs}` : '/api/auth/callback/complete'
 }
 
 export function isAllowedOtpType(type: string | null | undefined): type is EmailOtpType {

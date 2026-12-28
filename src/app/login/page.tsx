@@ -103,8 +103,8 @@ function LoginForm() {
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-5">
               <p className="text-red-800 font-bold text-sm">Sign-in link did not work</p>
               <p className="text-red-700 text-sm font-medium mt-1">
-                We could not complete sign-in from that email link. Request a new reset
-                link below, or log in with your password if you already have one.
+                We could not complete sign-in from that email link. Use Forgot password?
+                to get a new link.
               </p>
             </div>
           )}
