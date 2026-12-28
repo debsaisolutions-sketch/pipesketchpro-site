@@ -19,7 +19,14 @@ export function resolveCallbackNext(next: string | null | undefined): string {
   try {
     const resolved = new URL(next, CALLBACK_NEXT_BASE)
     if (resolved.origin !== CALLBACK_NEXT_BASE) return '/app'
-    return `${resolved.pathname}${resolved.search}`
+    if (resolved.pathname.startsWith('//')) return '/app'
+
+    const finalPath = `${resolved.pathname}${resolved.search}`
+    if (!finalPath.startsWith('/') || finalPath.startsWith('//')) return '/app'
+
+    const rechecked = new URL(finalPath, CALLBACK_NEXT_BASE)
+    if (rechecked.origin !== CALLBACK_NEXT_BASE) return '/app'
+    return finalPath
   } catch {
     return '/app'
   }

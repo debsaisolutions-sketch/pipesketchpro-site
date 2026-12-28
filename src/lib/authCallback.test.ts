@@ -20,6 +20,14 @@ describe('resolveCallbackNext', () => {
     expect(resolveCallbackNext('/\\/evil.example')).toBe('/app')
     expect(resolveCallbackNext('/app')).toBe('/app')
   })
+
+  it('rejects dot-segment paths that collapse into a protocol-relative redirect', () => {
+    expect(resolveCallbackNext('/..//evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/.//evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/%2e%2e//evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/a/../..//evil.example')).toBe('/app')
+    expect(resolveCallbackNext('/app/..//evil.example')).toBe('/app')
+  })
 })
 
 describe('parseHashSession', () => {
