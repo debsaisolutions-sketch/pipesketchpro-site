@@ -15,6 +15,7 @@ function LoginForm() {
   const searchParams = useSearchParams()
   const redirect = searchParams.get('redirect') || '/app'
   const paymentSuccess = searchParams.get('payment') === 'success'
+  const callbackFailed = searchParams.get('error') === 'auth_callback_failed'
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -94,6 +95,16 @@ function LoginForm() {
               <p className="text-green-800 font-bold text-sm">Payment successful!</p>
               <p className="text-green-700 text-sm font-medium mt-1">
                 Check your email for a link to set your password, then log in here.
+              </p>
+            </div>
+          )}
+
+          {callbackFailed && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-5">
+              <p className="text-red-800 font-bold text-sm">Sign-in link did not work</p>
+              <p className="text-red-700 text-sm font-medium mt-1">
+                We could not complete sign-in from that email link. Request a new reset
+                link below, or log in with your password if you already have one.
               </p>
             </div>
           )}
