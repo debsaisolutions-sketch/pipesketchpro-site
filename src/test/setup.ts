@@ -1,0 +1,5 @@
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example-project.supabase.co'
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'sb_publishable_test_anon'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test_service_role'
+process.env.STRIPE_SECRET_KEY = 'sk_test_dummy'
+process.env.STRIPE_PSP_WEBHOOK_SECRET = 'whsec_test_secret'

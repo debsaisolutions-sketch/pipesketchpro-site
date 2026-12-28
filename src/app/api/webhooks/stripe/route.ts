@@ -2,7 +2,12 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import Stripe from 'stripe'
-import { SUPABASE_URL, serviceRestHeaders } from '@/lib/supabase'
+import { serviceRestHeaders } from '@/lib/supabase'
+import {
+  OnboardingError,
+  onboardPayingCustomer,
+  revokeStandaloneAccessByEmail,
+} from '@/lib/pspOnboarding'
 
 export async function POST(req: NextRequest) {
   const stripeSecretKey = process.env.STRIPE_SECRET_KEY
@@ -32,8 +37,8 @@ export async function POST(req: NextRequest) {
   let event: Stripe.Event
   try {
     event = stripe.webhooks.constructEvent(body, sig, webhookSecret)
-  } catch (err) {
-    console.error('[psp-webhook] Signature verification failed:', err)
+  } catch {
+    console.error('[psp-webhook] Signature verification failed')
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
   }
 
@@ -46,105 +51,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true })
     }
 
-    console.log('[psp-webhook] Processing standalone purchase for:', email)
+    console.log('[psp-webhook] Processing standalone purchase')
 
-    // 1. Check if user already exists
-    const existingUsersRes = await fetch(
-      `${SUPABASE_URL}/auth/v1/admin/users?email=${encodeURIComponent(email)}`,
-      { headers: serviceHeaders }
-    )
-
-    let userId: string | null = null
-
-    if (existingUsersRes.ok) {
-      const usersData = await existingUsersRes.json()
-      const users = usersData?.users || []
-      if (users.length > 0) {
-        userId = users[0].id
-        console.log('[psp-webhook] Existing user found:', userId)
-      }
+    try {
+      await onboardPayingCustomer(email, serviceHeaders)
+    } catch (err) {
+      const message = err instanceof OnboardingError ? err.message : 'Onboarding failed'
+      console.error('[psp-webhook] Onboarding failed:', message)
+      return NextResponse.json({ error: 'Onboarding failed' }, { status: 500 })
     }
-
-    // 2. Create user if they don't exist (sends invite email to set password)
-    if (!userId) {
-      const createRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/generateLink`, {
-        method: 'POST',
-        headers: serviceHeaders,
-        body: JSON.stringify({
-          type: 'invite',
-          email,
-          options: {
-            redirect_to: 'https://pipesketchpro.com/api/auth/callback?next=/app',
-          },
-        }),
-      })
-
-      const createData = await createRes.json()
-      if (!createRes.ok) {
-        console.error('[psp-webhook] Failed to create user:', createData)
-        return NextResponse.json({ error: 'Failed to create user' }, { status: 500 })
-      }
-
-      userId = createData?.properties?.hashed_token
-        ? null
-        : createData?.user?.id || createData?.data?.user?.id
-
-      // Get the user ID by querying profiles by email as fallback
-      if (!userId) {
-        const lookupRes = await fetch(
-          `${SUPABASE_URL}/rest/v1/profiles?email=eq.${encodeURIComponent(email)}&select=id`,
-          { headers: serviceHeaders }
-        )
-        const rows = await lookupRes.json()
-        if (Array.isArray(rows) && rows[0]?.id) userId = rows[0].id
-      }
-
-      console.log('[psp-webhook] New user created, invite email sent to:', email)
-    }
-
-    // 3. Ensure profile row exists and set psp_standalone = true
-    if (userId) {
-      await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
-        method: 'POST',
-        headers: {
-          ...serviceHeaders,
-          Prefer: 'resolution=merge-duplicates',
-        },
-        body: JSON.stringify({ id: userId, email, psp_standalone: true }),
-      })
-    } else {
-      await fetch(
-        `${SUPABASE_URL}/rest/v1/profiles?email=eq.${encodeURIComponent(email)}`,
-        {
-          method: 'PATCH',
-          headers: serviceHeaders,
-          body: JSON.stringify({ psp_standalone: true }),
-        }
-      )
-    }
-
-    console.log('[psp-webhook] psp_standalone=true set for:', email)
   }
 
-  // Handle subscription cancellation
   if (event.type === 'customer.subscription.deleted') {
     const subscription = event.data.object as Stripe.Subscription
     const customerId = subscription.customer as string
 
     if (customerId) {
-      const customerRes = await stripe.customers.retrieve(customerId)
-      const customerEmail = (customerRes as Stripe.Customer).email
+      try {
+        const customerRes = await stripe.customers.retrieve(customerId)
+        const customerEmail = (customerRes as Stripe.Customer).email
 
-      if (customerEmail) {
-        await fetch(
-          `${SUPABASE_URL}/rest/v1/profiles?email=eq.${encodeURIComponent(customerEmail)}`,
-          {
-            method: 'PATCH',
-            headers: serviceHeaders,
-            body: JSON.stringify({ psp_standalone: false }),
-          }
-        )
-        console.log('[psp-webhook] psp_standalone=false on cancellation for:', customerEmail)
+        if (customerEmail) {
+          await revokeStandaloneAccessByEmail(customerEmail, serviceHeaders)
+          console.log('[psp-webhook] psp_standalone=false on cancellation for matched user')
+        }
+      } catch (err) {
+        const message = err instanceof OnboardingError ? err.message : 'Cancellation update failed'
+        console.error('[psp-webhook] Cancellation handling failed:', message)
+        return NextResponse.json({ error: 'Cancellation update failed' }, { status: 500 })
       }
     }
   }
